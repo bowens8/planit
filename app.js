@@ -156,7 +156,7 @@ const itemById = id => S.items.find(x => x.id === id) || VIRT[id];
 const carrySrc = (it, d) => {
   if (it.type !== 'study' || it.active === false || !it.date || d < todayStr()) return '';
   const none = !it.rec || !it.rec.type || it.rec.type === 'none';
-  const missed = p => !isDone(it.id, p) && !isSkipped(it.id, p) && !isPaused(it, p);
+  const missed = p => p < todayStr() && !isDone(it.id, p) && !isSkipped(it.id, p) && !isPaused(it, p);   // only once that day is over
   let src = '';
   if (none) { if (it.date < d && diffDays(it.date, d) <= 21 && missed(it.date)) src = it.date; }
   else for (let k = 1; k <= 7; k++) { const p = addDays(d, -k); if (p < it.date) break; if (occursOn(it, p) && missed(p)) { src = p; break; } }
