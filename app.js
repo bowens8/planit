@@ -159,7 +159,7 @@ const carrySrc = (it, d) => {
   const missed = p => p < todayStr() && !isDone(it.id, p) && !isSkipped(it.id, p) && !isPaused(it, p);   // only once that day is over
   let src = '';
   if (none) { if (it.date < d && diffDays(it.date, d) <= 21 && missed(it.date)) src = it.date; }
-  else for (let k = 1; k <= 7; k++) { const p = addDays(d, -k); if (p < it.date) break; if (occursOn(it, p) && missed(p)) { src = p; break; } }
+  else for (let k = 1; k <= 7; k++) { const p = addDays(d, -k); if (p < it.date || p <= (it.carryThru || '')) break; if (occursOn(it, p) && missed(p)) { src = p; break; } }
   if (!src) return '';
   const t = it.testId && S.items.find(x => x.id === it.testId);
   return t && t.date < d ? '' : src;                    // the test has passed
@@ -571,7 +571,7 @@ function dayHTML() {
     const body = [b.it?.note, noteOf(b.it, d)?.b].filter(Boolean).join('\n'), fit = Math.floor((ht - (sm ? 30 : 40)) / 14);
     return `<div class="blk${sm} ${b.type} ${done ? 'done' : ''} ${sk ? 'skipped' : ''}" style="${style}" data-act="open" data-id="${b.id}"${(b.sched || b.placed) && !done ? ` data-drag="${b.id}"` : ''}>
       ${checkable(b.it) ? `<button class="chk ${done ? 'on' : ''}" data-act="toggle" data-id="${b.id}" aria-label="Toggle done"></button>` : ''}
-      <div class="bt"><b>${esc(b.title)}</b><span>${fmtRange(b.s, b.e)}${ex ? ' · ' + esc(ex) : ''}</span>${body && fit >= 1 ? `<div class="bnote" style="-webkit-line-clamp:${fit}">${esc(body)}</div>` : ''}</div>${b.type === 'study' && !done && !S.qt ? `<button class="qtplay" data-act="qtitem" data-id="${b.id}" aria-label="Start timer">▶</button>` : ''}${b.sched ? `<i class="grip" data-resize="${b.id}"></i>` : ''}</div>`;
+      <div class="bt"><b>${esc(b.title)}</b><span>${fmtRange(b.s, b.e)}${ex ? ' · ' + esc(ex) : ''}</span>${body && fit >= 1 ? `<div class="bnote" style="-webkit-line-clamp:${fit}">${esc(body)}</div>` : ''}</div> ${b.placed && !done ? `<button class="qtun" data-act="unplace" data-id="${b.id}" aria-label="Move back to to-schedule">✕</button>` : ''}${b.type === 'study' && !done && !S.qt ? `<button class="qtplay" data-act="qtitem" data-id="${b.id}" aria-label="Start timer">▶</button>` : ''}${b.sched ? `<i class="grip" data-resize="${b.id}"></i>` : ''}</div>`;
   }).join('');
   let now = '';
   if (d === todayStr()) { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); if (m >= rs * 60 && m <= re * 60) now = `<div class="now" style="top:${(m - rs * 60) / 60 * H}px"></div>`; }
@@ -973,7 +973,7 @@ function itemSheetHTML() {
       ${PALETTE.map(c => `<button class="swc ${cur === c ? 'on' : ''}" style="--c:${c}" data-act="color" data-v="${c}" aria-label="${c}"></button>`).join('')}</div></div></div>`;
   const noRepeat = D.type === 'test' || isA;
   const ests = [...new Set([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, Number(D.est) || (D.type === 'habit' ? 30 : 60)])].sort((a, b) => a - b);
-  const atNow = placeable(D) && editing ? placedAt(D, S.date) : '';
+  const atNow = placeable(D) && editing ? placedAt({ ...D, id: D.vkey || D.id }, S.date) : '';
   const durCard = placeable(D) ? `<div class="f"><div class="fr"><label>Time to complete</label><select data-f="est">${ests.map(m => `<option value="${m}" ${(Number(D.est) || (D.type === 'habit' ? 30 : 60)) === m ? 'selected' : ''}>${fmtHrs(m)}</option>`).join('')}</select></div>
       ${atNow ? `<div class="fr"><span class="muted">On ${S.date === todayStr() ? 'today' : shortDate(S.date)}’s timeline at ${fmtT(toMin(atNow))}</span><button data-act="clearat" style="color:var(--danger);font-weight:650">Remove</button></div>` : ''}</div>
     <p class="hint">${D.anytime ? 'Shows at the top of the day. Hold it and drag it onto the timeline where you want it.' : 'Used as the block length when there is no end time.'}</p>` : '';
@@ -1301,6 +1301,7 @@ function saveDraft() {
     max: D.type === 'test' ? (Number(D.max) || 100) : null,
   };
   it.inWeek = D.inWeek !== false;
+  if (prev?.carryThru) it.carryThru = prev.carryThru;
   if (D.type === 'assignment') it.studyCount = !!D.studyCount;
   if (placeable(D)) it.est = Number(D.est) || (D.type === 'habit' ? 30 : 60);
   delete it.doneNote;
@@ -1353,7 +1354,12 @@ document.addEventListener('click', e => {
         S.scrollToNow = true; render(); ensureGcal(); break;
       case 'toggle': {
         e.stopPropagation(); const it = itemById(id);
-        if (it?.type === 'assignment') DB.saveItem({ ...it, done: !it.done }); else if (it?._src) { toggleDone(it._base, it._src); toggleDone(it.id, S.date); } else toggleDone(id, S.date);
+        if (it?.type === 'assignment') DB.saveItem({ ...it, done: !it.done }); else if (it?._src) {
+          const wasDone = isDone(it.id, S.date), base = S.items.find(x => x.id === it._base);
+          toggleDone(it._base, it._src); toggleDone(it.id, S.date);
+          // finishing a carried-over block clears the older missed ones behind it too, so they don't pile up one by one
+          if (base) { const nb = { ...base }; if (wasDone) { if (nb.carryThru === it._src) delete nb.carryThru; } else if (!nb.carryThru || nb.carryThru < it._src) nb.carryThru = it._src; DB.saveItem(nb); }
+        } else toggleDone(id, S.date);
         render(); if (it && it.type !== 'assignment' && (it._src || isDone(id, S.date))) toast('Done ✓  Tap it to add a note', 2600); break;
       }
       case 'add': openAdd(null); break;
@@ -1377,7 +1383,8 @@ document.addEventListener('click', e => {
       }
       case 'gosched': S.view = 'day'; S.calView = 'day'; S.date = todayStr(); S.trayOpen = true; S.scrollToNow = true; render(); toast('Hold the assignment and drag it onto the timeline', 4000); break;
       case 'note': { const k = id + '|' + t.dataset.d; S.openNotes[k] = !S.openNotes[k]; render(); break; }
-      case 'clearat': { const lg = blankLog(clean(logOf(S.date))); if (lg.at) delete lg.at[S.sheet.draft.id]; DB.saveLog(S.date, lg); renderSheet(); render(); break; }
+      case 'clearat': { const lg = blankLog(clean(logOf(S.date))); { const k = S.sheet.draft.vkey || S.sheet.draft.id; ['at', 'len', 'run'].forEach(f => { if (lg[f]) delete lg[f][k]; }); } DB.saveLog(S.date, lg); renderSheet(); render(); break; }
+      case 'unplace': { e.stopPropagation(); const lg = blankLog(clean(logOf(S.date))); ['at', 'len', 'run'].forEach(f => { if (lg[f]) delete lg[f][id]; }); DB.saveLog(S.date, lg); render(); toast('Moved back to your to-schedule list', 2200); break; }
       case 'qt': S.sheet = { kind: 'qt' }; renderSheet(); break;
       case 'qtgo': qtStart(id); break;
       case 'qtitem': e.stopPropagation(); qtStart('', id); break;
