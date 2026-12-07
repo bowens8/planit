@@ -1357,7 +1357,7 @@ document.addEventListener('click', e => {
         render(); if (it && it.type !== 'assignment' && (it._src || isDone(id, S.date))) toast('Done ✓  Tap it to add a note', 2600); break;
       }
       case 'add': openAdd(null); break;
-      case 'open': openEdit(itemById(id)?._base || id); break;
+      case 'open': openEdit(itemById(id)?._base || id); if (S.sheet?.draft && id.includes('@')) S.sheet.draft.vkey = id; break;
       case 'gopen': { const ev = (S.gcal[S.date] || []).find(x => x.id === id); if (ev) { S.sheet = { kind: 'g', ev }; renderSheet(); } break; }
       case 'close': if (S.sheet?.kind === 'item' && S.sw.running && S.sw.id === S.sheet.draft.id) { /* keep running */ } S.sheet = null; renderSheet(); render(); break;
       case 'save': if (saveDraft()) closeSheet(); break;
@@ -1385,7 +1385,7 @@ document.addEventListener('click', e => {
       case 'qtdiscard': if (confirm('Discard this timer without logging?')) qtStop(false); break;
       case 'delsess': openSess(t.dataset.d, id); break;
       case 'histadd': { const tt = S.items.find(x => x.id === S.sheet.tid); openSess('', ''); S.sheet.draft.classId = tt?.classId || ''; S.sheet.draft.date = todayStr(); renderSheet(); break; }
-      case 'itemday': { const D = S.sheet.draft; openItemDay(D.id, S.date); break; }
+      case 'itemday': { const D = S.sheet.draft; openItemDay(D.vkey || D.id, S.date); break; }
       case 'hrange': { const o = ['week', '4w', 'life']; S.hrange = o[(o.indexOf(S.hrange || '4w') + 1) % 3]; render(); break; }
       case 'sthist': S.sheet = { kind: 'hist', tid: id }; renderSheet(); break;
       case 'histedit': case 'histundo': case 'histback': {
