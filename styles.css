@@ -395,3 +395,5 @@ body.dragging{overflow:hidden;-webkit-user-select:none;user-select:none}
 .hheat.wk7{grid-template-columns:repeat(7,1fr)} .hheat.wk7 i{aspect-ratio:auto;height:16px}
 
 .rngt{cursor:pointer;-webkit-tap-highlight-color:transparent} .rngt i{font-style:normal;font-size:10px}
+
+.qtun{position:absolute;right:38px;top:4px;border:0;border-radius:50%;width:26px;height:26px;background:color-mix(in srgb,var(--text) 14%,transparent);color:var(--text);font-size:12px;line-height:26px;padding:0;cursor:pointer;z-index:2}
