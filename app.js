@@ -158,7 +158,7 @@ const carrySrc = (it, d) => {
   const none = !it.rec || !it.rec.type || it.rec.type === 'none';
   const missed = p => p < todayStr() && !isDone(it.id, p) && !isSkipped(it.id, p) && !isPaused(it, p);   // only once that day is over
   let src = '';
-  if (none) { if (it.date < d && diffDays(it.date, d) <= 21 && missed(it.date)) src = it.date; }
+  if (none) { if (it.date < d && it.date > (it.carryThru || '') && diffDays(it.date, d) <= 21 && missed(it.date)) src = it.date; }
   else for (let k = 1; k <= 7; k++) { const p = addDays(d, -k); if (p < it.date || p <= (it.carryThru || '')) break; if (occursOn(it, p) && missed(p)) { src = p; break; } }
   if (!src) return '';
   const t = it.testId && S.items.find(x => x.id === it.testId);
@@ -723,7 +723,8 @@ function testStats(t, ranged) {
   }));
   Object.keys(S.logs).forEach(d => { if (from && d < from) return; const lg = S.logs[d]; new Set([...Object.keys(lg.done || {}), ...Object.keys(lg.mins || {})]).forEach(key => {
     if (!key.includes('@')) return; const i = studies.find(x => x.id === key.split('@')[0]); if (!i) return;
-    if (lg.done?.[key]) { done++; mins += lg.mins?.[key] || i.est || 0; days.add(d); } else if (lg.mins?.[key]) { mins += lg.mins[key]; days.add(d); }
+    const srcLogged = S.logs[key.split('@')[1]]?.mins?.[i.id] || 0;
+    if (lg.done?.[key]) { done++; mins += lg.mins?.[key] || Math.max(0, (i.est || 0) - srcLogged); days.add(d); } else if (lg.mins?.[key]) { mins += lg.mins[key]; days.add(d); }
   }); });
   // assignments flagged "counts as study time" add their scheduled time once they're checked off
   S.items.filter(a => a.type === 'assignment' && a.studyCount && a.done).forEach(a => {
@@ -1240,7 +1241,12 @@ function sesSave() {
     lg.at ||= {}; lg.len ||= {}; lg.run ||= {};
     lg.at[D.key] = D.start || '18:00'; lg.len[D.key] = m; lg.mins[D.key] = m; lg.run[D.key] = lg.run[D.key] || 1;
     if (D.done === 'y') lg.done[D.key] = true; else delete lg.done[D.key];
-    DB.saveLog(D.d, lg); S.sheet = null; renderSheet(); render(); toast('Saved'); return;
+    DB.saveLog(D.d, lg);
+    if (D.key.includes('@')) {   // finishing a carried-over block here clears the older missed ones too, same as the checkbox
+      const [bid, src] = D.key.split('@'), base = S.items.find(x => x.id === bid);
+      if (base) { const nb = { ...base }; if (D.done === 'y') { if (!nb.carryThru || nb.carryThru < src) nb.carryThru = src; } else if (nb.carryThru === src) delete nb.carryThru; DB.saveItem(nb); }
+    }
+    S.sheet = null; renderSheet(); render(); toast('Saved'); return;
   }
   const m = Math.max(1, Math.min(720, parseInt(D.mins, 10) || 1));
   if (D.id) { const o = blankLog(clean(logOf(D.d))); o.sessions = (o.sessions || []).filter(x => x.id !== D.id); DB.saveLog(D.d, o); }
@@ -1356,7 +1362,7 @@ document.addEventListener('click', e => {
         e.stopPropagation(); const it = itemById(id);
         if (it?.type === 'assignment') DB.saveItem({ ...it, done: !it.done }); else if (it?._src) {
           const wasDone = isDone(it.id, S.date), base = S.items.find(x => x.id === it._base);
-          toggleDone(it._base, it._src); toggleDone(it.id, S.date);
+          toggleDone(it.id, S.date);   // counts on the day you finish it; the missed day keeps whatever time you logged there
           // finishing a carried-over block clears the older missed ones behind it too, so they don't pile up one by one
           if (base) { const nb = { ...base }; if (wasDone) { if (nb.carryThru === it._src) delete nb.carryThru; } else if (!nb.carryThru || nb.carryThru < it._src) nb.carryThru = it._src; DB.saveItem(nb); }
         } else toggleDone(id, S.date);
