@@ -166,8 +166,14 @@ const carrySrc = (it, d) => {
 };
 const isCarry = it => !!it._src;
 const carried = d => {
-  if (d < todayStr()) return [];
   const out = [];
+  if (d < todayStr()) {
+    // a past day only keeps carried-over blocks that were actually worked/finished on that day; nothing new carries onto it
+    const lg = logOf(d), ks = new Set();
+    ['done', 'at', 'len', 'run', 'mins'].forEach(f => Object.keys(lg[f] || {}).forEach(k => { if (k.includes('@')) ks.add(k); }));
+    ks.forEach(k => { const [bid, src] = k.split('@'), base = S.items.find(x => x.id === bid); if (base && src) { const v = { ...base, id: k, _base: base.id, _src: src, anytime: true, start: '', end: '', rec: { type: 'none', days: [], every: 1, unit: 'day', dom: 1, times: 3 } }; VIRT[k] = v; out.push(v); } });
+    return out;
+  }
   const mkV = (i, src) => { const v = { ...i, id: `${i.id}@${src}`, _base: i.id, _src: src, anytime: true, start: '', end: '', rec: { type: 'none', days: [], every: 1, unit: 'day', dom: 1, times: 3 } }; VIRT[v.id] = v; return v; };
   S.items.forEach(i => { const src = carrySrc(i, d); if (src) out.push(mkV(i, src)); });
   // blocks you finished today as a carried-over copy stay put (struck through) instead of vanishing
