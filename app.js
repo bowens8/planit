@@ -293,7 +293,21 @@ const Cloud = {
   },
   saveItem(it) { const { F: fs, db } = this; fs.setDoc(fs.doc(db, 'users', S.user.uid, 'items', it.id), clean(it)).catch(e => toast(e.message)); },
   delItem(id) { const { F: fs, db } = this; fs.deleteDoc(fs.doc(db, 'users', S.user.uid, 'items', id)).catch(e => toast(e.message)); },
-  saveLog(d, lg) { const { F: fs, db } = this; fs.setDoc(fs.doc(db, 'users', S.user.uid, 'logs', d), clean(lg)).catch(e => toast(e.message)); },
+  saveLog(d, lg, old) {
+    // write only the keys that changed, so a stale screen (reload, second device) can never wipe or move other entries on that day
+    const { F: fs, db } = this, ref = fs.doc(db, 'users', S.user.uid, 'logs', d), N = clean(lg), O = old || {}, patch = {};
+    const obj = v => v && typeof v === 'object' && !Array.isArray(v), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    new Set([...Object.keys(O), ...Object.keys(N)]).forEach(f => {
+      if (!(f in N)) { patch[f] = fs.deleteField(); return; }
+      if (obj(N[f]) && obj(O[f])) {
+        const sub = {};
+        new Set([...Object.keys(O[f]), ...Object.keys(N[f])]).forEach(k => { if (!(k in N[f])) sub[k] = fs.deleteField(); else if (!same(N[f][k], O[f][k])) sub[k] = N[f][k]; });
+        if (Object.keys(sub).length) patch[f] = sub;
+      } else if (!same(N[f], O[f])) patch[f] = N[f];
+    });
+    if (!Object.keys(patch).length) return;
+    fs.setDoc(ref, patch, { merge: true }).catch(e => toast(e.message));
+  },
   saveSettings() { const { F: fs, db } = this; fs.setDoc(fs.doc(db, 'users', S.user.uid, 'meta', 'settings'), clean(S.settings)).catch(e => toast(e.message)); },
 };
 
@@ -308,8 +322,8 @@ const DB = {
     S.mode === 'cloud' ? Cloud.delItem(id) : Local.persist();
   },
   saveLog(d, lg) {
-    S.logs[d] = lg;
-    S.mode === 'cloud' ? Cloud.saveLog(d, lg) : Local.persist();
+    const old = S.logs[d]; S.logs[d] = lg;
+    S.mode === 'cloud' ? Cloud.saveLog(d, lg, old) : Local.persist();
   },
   saveSettings() { S.mode === 'cloud' ? Cloud.saveSettings() : Local.persist(); },
 };
@@ -1036,7 +1050,7 @@ const TALLY = [
   { cls: 'Geography 2400.02', color: '#7cb342', title: 'Midterm 1', date: '2026-10-08', mins: 73, days: 1, sess: 1, score: 100, max: 100 },
 ];
 const autoImport = () => { if (S.settings.tallyImported || S._tallyRan) return; S._tallyRan = true; importTally(); };
-const markLoaded = k => { (S._ld ||= new Set()).add(k); if (S._ld.size >= 3) autoImport(); };
+const markLoaded = k => { (S._ld ||= new Set()).add(k); if (S._ld.size >= 3) { autoImport(); if (S._qtWait != null) { const w = S._qtWait; S._qtWait = null; qtStop(w); } } };
 function importTally() {
   const cls = S.settings.classes || [];
   TALLY.forEach(t => {
@@ -1159,6 +1173,8 @@ function qtStart(classId, itemId) {
 }
 function qtStop(save) {
   const q = S.qt; if (!q) return;
+  if (S.mode === 'cloud' && !(S._ld && S._ld.size >= 3)) { S._qtWait = save; toast('Loading your data, then saving the timer…', 2500); return; }   // right after a reload nothing is loaded yet: saving now would use blank data
+  if (q.itemId && q.itemId.includes('@') && !VIRT[q.itemId]) { render(); carried(todayStr()); }
   const mins = Math.round((Date.now() - q.t0) / 60000);
   S.qt = null; try { localStorage.removeItem('planit.qt'); } catch { /* ignore */ }
   S.sheet = null; renderSheet();
