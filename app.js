@@ -1658,4 +1658,5 @@ const forceLocal = new URLSearchParams(location.search).has('local');
 if (firebaseConfig?.apiKey && !forceLocal) { S.mode = 'cloud'; Cloud.init().catch(e => { S.booting = false; render(); toast('Firebase failed to load: ' + e.message); }); }
 else { S.mode = 'local'; Local.load(); render(); }
 try { if (!localStorage.getItem('planit.tip1')) { localStorage.setItem('planit.tip1', '1'); setTimeout(() => toast('Tip: double-tap the view button to switch Day / Week / Month. Hold it for the menu.', 6000), 1200); } } catch { /* ignore */ }
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').then(r => { r.update().catch(() => { }); }).catch(() => { });
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) { let rl = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (rl || S.qt) return; rl = true; location.reload(); }); }   // a new version takes over: reload once so you're never on a stale copy
